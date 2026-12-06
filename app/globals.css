@@ -232,6 +232,18 @@
   transition-delay: 0s;
 }
 
+/* 3D unroll: the plates are positioned with matrix3d from the physics bodies.
+   Perspective and its vanishing point are set from script (ladder3d.ts). */
+.gh-ladder {
+  transform-style: preserve-3d;
+}
+
+/* A plate seen from behind (while it is still curled in the roll) shows plain metal, not mirrored text. */
+.gh-plate-body[data-back="true"] .gh-etched,
+.gh-plate-body[data-back="true"] .gh-tiny {
+  opacity: 0;
+}
+
 .gh-plate-body {
   opacity: 0;
   will-change: transform;
