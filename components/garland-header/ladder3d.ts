@@ -444,7 +444,7 @@ export class LadderPhysics {
   private rollPose(): Array<{ pos: CANNON.Vec3; angle: number }> {
     const n = this.n;
     const L = this.params.chainLength;
-    const beta = (Math.PI * 2) / Math.max(n, 7);
+    const beta = (Math.PI * 2) / Math.max(n, 3); // one full turn, however many plates
     const hinge = L * 0.9;
     const out: Array<{ th: number; cy: number; cz: number }> = [];
     let th = 0;
