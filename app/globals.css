@@ -244,6 +244,17 @@
   opacity: 0;
 }
 
+/* A plate seen from behind while it unrolls was a bright blank slab that read
+   as a flash. Keep it a matte, slightly shadowed back instead. */
+.gh-plate-body .gh-frost-glass {
+  transition: none;
+}
+
+.gh-plate-body[data-back="true"] .gh-frost-glass {
+  filter: brightness(0.74) saturate(0.8);
+  box-shadow: inset 0 1px 1px #ffffff40, inset 0 -3px 6px #6e7d8c59;
+}
+
 .gh-plate-body {
   opacity: 0;
   will-change: transform;
