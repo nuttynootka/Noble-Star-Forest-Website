@@ -30,9 +30,8 @@ const JAMB_EXT = 0.03;
 const OPEN_HALF = DOOR_W / 2 + GAP; // half the clear width between jamb faces
 /**
  * The hinge axis sits just outside the hinge jamb and just proud of the inside
- * wall (like a wide-throw hinge). That is what lets a door fold right back
- * against the wall to 180 degrees, and it tucks the open door completely out of
- * sight behind the jamb.
+ * wall (like a wide-throw hinge). It tucks the swinging door completely out of
+ * sight behind the jamb at about 112 degrees, where the simulation stops it.
  */
 const AXIS_X = -OPEN_HALF - 0.026;
 const AXIS_Z = -(WALL_T + 0.025);
@@ -769,7 +768,7 @@ export interface RealisticDoorEngine {
 }
 
 const REDUCED_MOTION_PHYSICS: Partial<DoorPhysicsConfig> = {
-  openSpeed: { start: 0.3, peak: 1.9, end: 0.22 },
+  openSpeed: { start: 0.3, peak: 1.9 },
   closeShoveTorque: 28,
   closeTorque: 9,
   vibration: { twist: [21, 0.075, 0], flex: [33, 0.05, 0], jolt: [26, 0.055, 0] },

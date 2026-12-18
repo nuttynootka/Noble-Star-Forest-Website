@@ -3,10 +3,12 @@
  *
  * Everything is in SI units: metres, kilograms, seconds, radians, newton-metres.
  * The angle is 0 when the door is shut against its stop and grows as the door
- * swings into the house. About PI is fully open, folded back against the wall.
+ * swings into the house. Only the part of the swing the viewer can see is
+ * simulated: once the door passes hiddenAngle it is out of sight behind the
+ * hinge jamb, so it simply waits there for a moment and is then swung shut.
  *
  * The model is integrated with a small fixed time step (0.1 ms) so the stiff
- * contacts (weatherstrip, latch, wall bumper) are stable. That is about 170
+ * contacts (weatherstrip, latch) are stable. That is about 170
  * sub-steps per 60 Hz frame. Each one is a handful of multiplications, so it
  * costs far less than drawing the frame.
  */
@@ -31,20 +33,22 @@ export interface DoorPhysicsConfig {
   /** Air drag on the swinging slab: torque = airDrag * w * |w| (N m s^2). */
   airDrag: number;
 
-  /** Angle where the rubber wall bumper starts to touch (rad). */
-  openStopAngle: number;
+  /**
+   * Angle at which the door is completely out of sight from the straight-on
+   * camera (rad). Measured at 112 degrees for the default scene; 115 leaves a margin.
+   */
+  hiddenAngle: number;
   /**
    * The hand opening the door tries to follow this speed profile (rad/s):
-   * start, peak (reached about a third of the way round) and the speed the
-   * door is let go at, just before the wall bumper.
+   * the speed it starts at and the peak it builds up to over about half a second.
    */
-  openSpeed: { start: number; peak: number; end: number };
+  openSpeed: { start: number; peak: number };
   /** How hard the hand works to follow the profile (N m per rad/s). Lower = more inertia lag. */
   openHandGain: number;
   /** Strongest push and strongest braking the hand gives (N m). */
   openHandMaxPush: number;
   openHandMaxBrake: number;
-  /** How long the door rests fully open before it is swung shut (s). */
+  /** How long the door stays out of sight before it is swung shut (s). */
   openPause: number;
   /** Peak of the shove that starts the door swinging shut (N m). */
   closeShoveTorque: number;
@@ -68,9 +72,6 @@ export interface DoorPhysicsConfig {
   /** Stiffness of the latch bolt hitting the strike plate (N m / rad). */
   latchStiffness: number;
   latchDamping: number;
-  /** Stiffness of the rubber wall bumper (N m / rad). */
-  bumperStiffness: number;
-  bumperDamping: number;
 
   /**
    * Shudder after the slam: [frequency Hz, decay time s, amplitude per rad/s of impact speed].
@@ -92,8 +93,8 @@ export const DEFAULT_DOOR_PHYSICS: DoorPhysicsConfig = {
   hingeDamping: 0.35,
   airDrag: 0.22,
 
-  openStopAngle: Math.PI - 0.006,
-  openSpeed: { start: 0.4, peak: 3.3, end: 1.0 },
+  hiddenAngle: (115 * Math.PI) / 180,
+  openSpeed: { start: 0.4, peak: 3.3 },
   openHandGain: 45,
   openHandMaxPush: 60,
   openHandMaxBrake: 55,
@@ -110,8 +111,6 @@ export const DEFAULT_DOOR_PHYSICS: DoorPhysicsConfig = {
   jambDamping: 9000,
   latchStiffness: 2.5e7,
   latchDamping: 12000,
-  bumperStiffness: 60000,
-  bumperDamping: 1300,
 
   vibration: {
     twist: [21, 0.075, 0.0004],
@@ -146,7 +145,6 @@ export class DoorPhysics {
   private latched = true;
   private openScale = 1;
   private closeScale = 1;
-  private reachedStop = false;
   private restTime = 0;
   private impactTime = -1;
   private impactSpeed = 0;
@@ -225,7 +223,6 @@ export class DoorPhysics {
     this.phase = p;
     this.phaseTime = 0;
     this.restTime = 0;
-    if (p === "opening") this.reachedStop = false;
     if (p === "closing") {
       this.closeScale = 1 + (this.random() * 2 - 1) * this.config.pushVariation;
     }
@@ -234,24 +231,19 @@ export class DoorPhysics {
 
   /**
    * Speed the opening hand aims for (rad/s). It builds up over time as the
-   * push gets going, then tapers off by angle so the door is eased into the
-   * wall bumper.
+   * push gets going, so the heavy door visibly gathers speed.
    */
   private openTargetSpeed(): number {
-    const { start, peak, end } = this.config.openSpeed;
+    const { start, peak } = this.config.openSpeed;
     const top = peak * this.openScale;
     const r = Math.min(1, this.phaseTime / 0.5);
-    const rise = start + (top - start) * r * r * (3 - 2 * r);
-    const s = Math.max(0, this.angle / this.config.openStopAngle);
-    const k = Math.min(1, Math.max(0, (s - 0.55) / 0.45));
-    const fall = end + (top - end) * 0.5 * (1 + Math.cos(Math.PI * k));
-    return Math.min(rise, fall);
+    return start + (top - start) * r * r * (3 - 2 * r);
   }
 
   /** Torque from the hand (opening) or the swing-shut push (closing). */
   private drive(): number {
     const c = this.config;
-    if (this.phase === "opening" && !this.reachedStop && this.angle < c.openStopAngle - 0.03) {
+    if (this.phase === "opening") {
       // A hand on the door: it pushes (or holds back) towards the target speed,
       // with limited strength, so the heavy slab lags behind and builds up speed.
       const want = c.openHandGain * (this.openTargetSpeed() - this.velocity);
@@ -271,7 +263,7 @@ export class DoorPhysics {
     return 0;
   }
 
-  /** Torques from the weatherstrip/stop, the latch bolt and the wall bumper. */
+  /** Torques from the weatherstrip/stop and the latch bolt. */
   private contacts(): number {
     const c = this.config;
     const a = this.angle;
@@ -284,9 +276,6 @@ export class DoorPhysics {
     if (this.latched && a > c.latchClearance) {
       // The latch bolt catching on the strike plate.
       t += Math.min(0, -c.latchStiffness * (a - c.latchClearance) - c.latchDamping * w);
-    }
-    if (a > c.openStopAngle) {
-      t += Math.min(0, -c.bumperStiffness * (a - c.openStopAngle) - c.bumperDamping * w);
     }
     return t;
   }
@@ -340,15 +329,17 @@ export class DoorPhysics {
 
     // Phase logic.
     switch (this.phase) {
-      case "opening": {
-        if (this.angle > c.openStopAngle) this.reachedStop = true;
-        const still = Math.abs(this.velocity) < 0.03;
-        this.restTime = still ? this.restTime + dt : 0;
-        // Fully open once it has hit the bumper and come back off it (or stopped short).
-        const bounced = this.reachedStop && this.velocity <= 0;
-        if (this.phaseTime > 0.3 && (bounced || this.restTime > 0.12)) this.setPhase("open");
+      case "opening":
+        // Out of sight: nothing past this point can be seen, so the door just
+        // waits here (still) until it is swung back.
+        if (this.angle >= c.hiddenAngle) {
+          this.angle = c.hiddenAngle;
+          this.velocity = 0;
+          this.setPhase("open");
+        } else if (this.phaseTime > 6) {
+          this.reset();
+        }
         break;
-      }
       case "open":
         if (this.phaseTime >= c.openPause) this.setPhase("closing");
         break;
